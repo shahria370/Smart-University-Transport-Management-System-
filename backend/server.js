@@ -6,13 +6,15 @@ import helmet from 'helmet';
 import morgan from 'morgan';
 import rateLimit from 'express-rate-limit';
 import routes from './src/routes/root.js';
-import pool from './src/config/db.js';
+import pool, { dbSsl } from './src/config/db.js';
 import { notFound, errorHandler } from './src/middleware/errorHandler.js';
 import { ensureDemoUsers } from './scripts/ensureDemoUsers.js';
 import { migrateCompatibility } from './src/utils/migrate.js';
 import { ensureTransportData } from './scripts/ensureTransportData.js';
 
 const app = express();
+// Render/Railway/etc. sit behind a proxy; needed for correct client IPs in rate limiting.
+app.set('trust proxy', 1);
 
 // A development-safe fallback keeps demo login working even when the user
 // has not created a .env file yet. Production deployments should always set JWT_SECRET.
@@ -48,6 +50,7 @@ const start = async () => {
       port: Number(process.env.DB_PORT || 3306),
       user: process.env.DB_USER || 'root',
       password: process.env.DB_PASSWORD || '',
+      ssl: dbSsl,
     });
     await bootstrap.query(`CREATE DATABASE IF NOT EXISTS \`${dbName.replaceAll('`','')}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`);
     await bootstrap.end();

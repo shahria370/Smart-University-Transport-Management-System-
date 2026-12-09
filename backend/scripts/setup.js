@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import mysql from 'mysql2/promise';
 import bcrypt from 'bcryptjs';
+import { dbSsl } from '../src/config/db.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const dbName = process.env.DB_NAME || 'smart_university_transport';
@@ -15,6 +16,7 @@ const conn = await mysql.createConnection({
   user: process.env.DB_USER || 'root',
   password: process.env.DB_PASSWORD || '',
   multipleStatements: true,
+  ssl: dbSsl,
 });
 
 try {
@@ -72,10 +74,15 @@ try {
       ['Mohammadpur', 23.7585, 90.3620, 0], ['Shyamoli', 23.7730, 90.3655, 8], ['Technical', 23.783, 90.354, 18], ['Gabtoli', 23.7794, 90.3436, 28], ['DIU Campus', 23.877, 90.32, 62]
     ]],
   ];
+  const routeIds = [];
   for (const [name, start, end, km, desc, stops] of routes) {
     const [r] = await conn.query('INSERT INTO routes (name,start_point,end_point,distance_km,description) VALUES (?,?,?,?,?)', [name,start,end,km,desc]);
     await conn.query('INSERT INTO route_stops (route_id,stop_name,stop_order,lat,lng,arrival_offset_min) VALUES ?', [stops.map((s,i)=>[r.insertId,s[0],i+1,s[1],s[2],s[3]])]);
+    routeIds.push(r.insertId);
   }
+  // Cloud databases (e.g. TiDB) may not hand out consecutive AUTO_INCREMENT ids, so map numbers to real ids.
+  const [busRows] = await conn.query('SELECT id, bus_number FROM buses');
+  const busIdByNo = Object.fromEntries(busRows.map(b => [Number(b.bus_number.replace('Bus ', '')), b.id]));
 
   const days = 'Sun,Mon,Tue,Wed,Thu';
   const schedules = [
@@ -89,7 +96,7 @@ try {
     [8,4,'to_campus','08:10:00','09:10:00'], [8,4,'from_campus','17:10:00','18:10:00'],
     [9,1,'to_campus','08:40:00','09:50:00'], [9,1,'from_campus','17:40:00','18:50:00'],
   ];
-  await conn.query('INSERT INTO schedules (bus_id,route_id,direction,departure_time,arrival_time,days_of_week) VALUES ?', [schedules.map(s=>[...s,days])]);
+  await conn.query('INSERT INTO schedules (bus_id,route_id,direction,departure_time,arrival_time,days_of_week) VALUES ?', [schedules.map(([bus, route, ...rest])=>[busIdByNo[bus], routeIds[route-1], ...rest, days])]);
 
   await conn.query(
     `INSERT INTO transport_requests (teacher_id,requested_date,preferred_time,destination,passengers,purpose,status,note) VALUES
